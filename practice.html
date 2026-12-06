@@ -1,0 +1,240 @@
+<title>當沖練習機</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* 版面:行情列 → 走勢圖 → 播放 → 下單 → 成績;寬螢幕分兩欄 */
+:root{--bg:#eef1f4;--card:#fff;--fg:#17202b;--mut:#5d6b7a;--line:#d5dce4;--up:#c9302c;--dn:#147a4b;--acc:#2757b8;--warn:#9a6200;--avg:#b27a00}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e131a;--card:#171e28;--fg:#e8edf3;--mut:#93a1b2;--line:#2a3544;--up:#ff6b62;--dn:#3ecf8a;--acc:#6c9bff;--warn:#f0b64d;--avg:#f2c14e;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e131a;--card:#171e28;--fg:#e8edf3;--mut:#93a1b2;--line:#2a3544;--up:#ff6b62;--dn:#3ecf8a;--acc:#6c9bff;--warn:#f0b64d;--avg:#f2c14e;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,"PingFang TC","Noto Sans TC",sans-serif;font-variant-numeric:tabular-nums;padding-block:14px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:1040px;margin:0 auto;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:820px){main{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);align-items:start}header{grid-column:1/-1}}
+.col{display:grid;gap:12px;min-width:0}
+h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 8px}
+p{margin:6px 0;line-height:1.6}.mut{color:var(--mut);font-size:13px}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0}
+.quote{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline}
+#px{font-size:32px;font-weight:700}#clk{font-size:22px;font-weight:600;margin-left:auto}
+canvas{width:100%;height:320px;display:block}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+button,select,input{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 10px;min-width:0}
+button{cursor:pointer;flex:1}button:disabled{opacity:.4;cursor:default}
+button.on{border-color:var(--acc);color:var(--acc);font-weight:700}
+button.buy{background:var(--up);border-color:var(--up);color:var(--card);font-weight:700}
+button.sell{background:var(--dn);border-color:var(--dn);color:var(--card);font-weight:700}
+button.pri{background:var(--acc);border-color:var(--acc);color:var(--card)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.f{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+label{display:grid;gap:3px;font-size:13px;color:var(--mut);min-width:0}label input,label select{font-size:16px;width:100%}
+.kv{display:grid;grid-template-columns:1fr auto;gap:5px 10px}.kv span:nth-child(odd){color:var(--mut)}
+.up{color:var(--up)}.dn{color:var(--dn)}.w{color:var(--warn)}
+#msg{min-height:1.6em}
+.scroll{overflow-x:auto}table{border-collapse:collapse;white-space:nowrap;font-size:13px}td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}
+</style>
+<main>
+<header><h1>當沖練習機</h1><p class="mut" id="who">模擬走勢。練習成績不代表實盤能獲利。</p><p class="mut" id="nav" hidden><a href="./" style="color:var(--acc)">回選股名單</a></p><select id="src" aria-label="練習走勢" style="max-width:100%"><option value="sim">模擬走勢</option></select></header>
+<div class="col">
+<section>
+ <div class="quote"><span id="px"></span><span id="chg"></span><span id="clk"></span></div>
+ <div class="mut" id="info"></div>
+ <canvas id="cv" aria-label="一分鐘走勢圖"></canvas>
+ <div class="mut">黃線 均價線 · 虛線 昨收 · 點線 開盤15分高低 · 藍進場 / 橘停損 / 紫停利</div>
+ <div class="row"><button id="play" class="pri">▶ 播放</button><button id="s1">+1分</button><button id="s5">+5分</button><select id="spd" aria-label="速度"><option value="1500">慢</option><option value="600" selected>中</option><option value="150">快</option></select></div>
+ <div class="row"><button id="new">換一天新盤</button><button id="end">結束本局並檢討</button></div>
+</section>
+<section id="rev" hidden><h2>本局檢討</h2><div id="revb"></div></section>
+</div>
+<div class="col">
+<section>
+ <h2>下單計畫</h2>
+ <div class="f">
+  <label>進場理由<select id="why"><option value="">請選擇</option><option>拉回守住支撐</option><option>突破壓力且有量</option><option>反彈無力</option><option>跌破支撐且有量</option><option>怕錯過先追</option></select></label>
+  <label>張數(空白=自動)<input id="qty" type="number" inputmode="numeric" min="1"></label>
+  <label>停損距離(元)<input id="sd" type="number" inputmode="decimal" step="0.1" value="0.5"></label>
+  <label>停利距離(元)<input id="td" type="number" inputmode="decimal" step="0.1" value="1"></label>
+ </div>
+ <p id="plan" class="mut"></p>
+ <div class="row"><button id="buy" class="buy">買進做多</button><button id="short" class="sell">賣出做空</button></div>
+ <p id="msg" class="w" role="status"></p>
+</section>
+<section>
+ <h2>持倉與損益</h2><div class="kv" id="pos"></div>
+ <div class="row"><button id="be">停損移到成本價</button><button id="close">立即平倉</button></div>
+</section>
+<section>
+ <h2>風控設定</h2>
+ <div class="f">
+  <label>單筆最多賠(元)<input id="ml" type="number" value="2000"></label>
+  <label>單日虧損上限(元)<input id="dl" type="number" value="5000"></label>
+  <label>每日最多筆數<input id="mt" type="number" value="5"></label>
+  <label>手續費折數<input id="fd" type="number" step="0.05" value="0.6"></label>
+ </div>
+ <p class="mut">匯入真實1分K(CSV 欄位:時間,開,高,低,收,量),昨收以第一根開盤價代替。</p>
+ <input id="file" type="file" accept=".csv,.txt" style="width:100%">
+</section>
+<section><h2>累積成績(存在這台裝置)</h2><div class="kv" id="hist"></div><div class="row"><button id="clr">清除紀錄</button></div></section>
+</div>
+</main>
+<script>
+const $=i=>document.getElementById(i),v=i=>parseFloat($(i).value);
+const tick=p=>p<10?.01:p<50?.05:p<100?.1:p<500?.5:p<1000?1:5;
+const rnd=p=>{const t=tick(p);return +(Math.round(p/t)*t).toFixed(2)};
+const money=n=>(n>0?'+':'')+Math.round(n).toLocaleString();
+const cls=n=>n>0?'up':n<0?'dn':'';
+let G,timer=null,mem=[];
+function gauss(){return Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(6.2832*Math.random())}
+function generate(){
+ const S=STOCK,k=S?Math.min(2,Math.max(.6,S.amp/6)):1;
+ const kinds=[['開高走高',1,1],['開高走低',1,-1],['開低走高',-1,1],['開低走低',-1,-1],['區間震盪',0,0]];
+ const [name,gap,dir]=kinds[Math.random()*5|0],ref=S?S.ref:rnd(30+Math.random()*65);
+ const open=ref*(1+(gap||gauss()*.3)*(.008+Math.random()*.02)*k);
+ const total=dir*(.025+Math.random()*.03)*k,sig=.0022*k,phase=Math.random()*6;
+ let p=open,off=0;const bars=[];
+ for(let i=0;i<270;i++){
+  off=off*.96+gauss()*.0012;
+  const t=(i+1)/270,path=open*(1+total*Math.pow(t,.7)+(dir?.006:.012)*k*(Math.sin(t*14+phase)-Math.sin(phase))+off);
+  const o=rnd(p),c=rnd(Math.min(ref*1.095,Math.max(ref*.905,path+gauss()*open*sig*.6)));
+  const h=rnd(Math.max(o,c)+Math.abs(gauss())*open*sig*.6),l=rnd(Math.min(o,c)-Math.abs(gauss())*open*sig*.6);
+  const vol=Math.round((60+700*Math.exp(-i/25)+(i>240?200:0))*(.5+Math.random())*(1+Math.abs(c-o)/(open*sig)));
+  bars.push({t:hm(i),o,h,l,c,v:vol});p=c;
+ }
+ return {ref,bars,name};
+}
+function hm(i){const m=540+i;return String(m/60|0).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
+function start(day){stop();G={...day,i:0,pos:null,trades:[],done:false};$('rev').hidden=true;$('msg').textContent='';$('play').textContent='▶ 播放';$('sd').value=rnd(day.ref*.01);$('td').value=rnd(day.ref*.022);render()}
+const bar=()=>G.bars[G.i];
+function vwaps(){let a=0,b=0;return G.bars.slice(0,G.i+1).map(k=>{a+=(k.h+k.l+k.c)/3*k.v;b+=k.v;return b?a/b:k.c})}
+function costs(buy,sell,q){const f=.001425*(v('fd')||1);return Math.max(20,Math.floor(buy*q*1000*f))+Math.max(20,Math.floor(sell*q*1000*f))+Math.floor(sell*q*1000*.0015)}
+function pnl(p,x){const buy=p.d>0?p.e:x,sell=p.d>0?x:p.e;return (sell-buy)*p.q*1000-costs(buy,sell,p.q)}
+const realized=()=>G.trades.reduce((s,t)=>s+t.net,0);
+function plan(){
+ const e=bar().c,sd=v('sd'),td=v('td');if(!(sd>0&&td>0))return null;
+ const c=e*(.001425*(v('fd')||1)*2+.0015),risk=sd+c,auto=Math.floor(v('ml')/(risk*1000)),q=$('qty').value?Math.floor(v('qty')):auto;
+ return {e,sd,td,c,q,auto,loss:risk*q*1000,rr:(td-c)/risk}
+}
+function enter(d){
+ const say=s=>$('msg').textContent=s,P=plan();
+ if(G.done)return say('本局已結束,請換一天新盤。');
+ if(G.pos)return say('已有持倉。練習機不允許加碼或攤平。');
+ if(bar().t>='13:15')return say('13:20 之後不再開新倉。');
+ if(realized()<=-v('dl'))return say('已達單日虧損上限,今天停止交易。');
+ if(G.trades.length>=v('mt'))return say('已達每日筆數上限。');
+ if(!$('why').value)return say('先選進場理由,說不出理由就不進場。');
+ if(!P)return say('請填停損與停利距離。');
+ if(d<0&&STOCK&&STOCK.sf!=='可')return say('這檔暫停先賣後買,不能做空。');
+ const q=bar();if(d>0?q.c>=G.ref*1.095:q.c<=G.ref*.905)return say('接近漲跌停,可能排不到或沖不掉,練習機不開這個方向。');
+ if(!(P.q>=1))return say('依你的單筆上限,這個停損距離連 1 張都不能做。');
+ if(!(P.loss<=v('ml')*1.001))return say('張數太大,停損時會超過單筆上限。');
+ if(P.rr<1)return say('扣成本後,可賺的比可能賠的少,這筆不划算。');
+ const e=rnd(P.e+d*tick(P.e));
+ G.pos={d,q:P.q,e,stop:rnd(e-d*P.sd),target:rnd(e+d*P.td),i:G.i,why:$('why').value,risk:P.loss};
+ $('why').value='';say((d>0?'做多 ':'做空 ')+P.q+' 張,成交 '+e+'(含 1 檔滑價)');render()
+}
+function exit(price,how){
+ const p=G.pos;if(!p)return;
+ const t={...p,x:price,xi:G.i,how,net:pnl(p,price)};G.trades.push(t);G.pos=null;
+ $('msg').textContent=how+'出場 '+price+',淨損益 '+money(t.net);
+}
+function step(){
+ if(G.done)return;
+ if(G.i>=G.bars.length-1)return finish();
+ G.i++;const k=bar(),p=G.pos;
+ if(p){const d=p.d,slip=x=>rnd(x-d*tick(x));
+  if(d>0?k.l<=p.stop:k.h>=p.stop)exit(slip(d>0?Math.min(k.o,p.stop):Math.max(k.o,p.stop)),'停損');
+  else if(d>0?k.h>p.target:k.l<p.target)exit(p.target,'停利');}
+ if(bar().t>='13:24'&&G.pos)exit(rnd(k.c-G.pos.d*tick(k.c)),'尾盤強制平倉');
+ if(G.i>=G.bars.length-1)finish();else render()
+}
+function stop(){clearInterval(timer);timer=null}
+function toggle(){if(timer){stop();$('play').textContent='▶ 播放'}else if(!G.done){timer=setInterval(step,v('spd'));$('play').textContent='❚❚ 暫停'}}
+function load(){try{return JSON.parse(localStorage.getItem('dtp')||'[]')}catch(e){return mem}}
+function save(a){mem=a;try{localStorage.setItem('dtp',JSON.stringify(a))}catch(e){}}
+function finish(){
+ if(G.done)return;stop();if(G.pos)exit(rnd(bar().c-G.pos.d*tick(bar().c)),'結束平倉');
+ G.done=true;$('play').textContent='▶ 播放';
+ save(load().concat(G.trades.map(t=>({n:t.net,r:t.risk,why:t.why}))));
+ const box=$('revb');box.textContent='';
+ const add=(s,c)=>{const e=document.createElement('p');e.textContent=s;if(c)e.className=c;box.appendChild(e)};
+ add('本局:'+G.name+'。淨損益 '+money(realized())+' 元,共 '+G.trades.length+' 筆。',cls(realized()));
+ if(!G.trades.length)add('今天空手。沒有符合條件的單,不做也是紀律。');
+ G.trades.forEach((t,n)=>{const tips=[];
+  if(t.why==='怕錯過先追')tips.push('屬於追價單');
+  if((t.e-vw0(t.i))*t.d<0)tips.push('進場方向與均價線相反');
+  if(t.i<5)tips.push('開盤5分鐘內進場,波動大');
+  if(t.how==='停損')tips.push('有照計畫停損');
+  if(t.how==='手動'&&t.net>0&&t.net<t.risk*.5)tips.push('獲利很小就先跑');
+  add((n+1)+'. '+G.bars[t.i].t+' '+(t.d>0?'多':'空')+' '+t.q+'張 '+t.e+' → '+G.bars[t.xi].t+' '+t.x+'('+t.how+') '+money(t.net)+'。'+(tips.join(';')||'依計畫執行'),cls(t.net))});
+ $('rev').hidden=false;render()
+}
+function vw0(i){let a=0,b=0;for(const k of G.bars.slice(0,i+1)){a+=(k.h+k.l+k.c)/3*k.v;b+=k.v}return a/b}
+function kv(el,list){el.textContent='';for(const [k,val,c] of list){const a=document.createElement('span'),b=document.createElement('span');a.textContent=k;b.textContent=val;if(c)b.className=c;el.append(a,b)}}
+function draw(){
+ const cv=$('cv'),W=cv.clientWidth,H=cv.clientHeight,r=devicePixelRatio||1;cv.width=W*r;cv.height=H*r;
+ const x=cv.getContext('2d');x.scale(r,r);const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+ const from=G.done?0:Math.max(0,G.i-59),bs=G.bars.slice(from,G.i+1),n=G.done?bs.length:60,vw=vwaps().slice(from);
+ let lo=Math.min(...bs.map(k=>k.l)),hi=Math.max(...bs.map(k=>k.h));
+ if(G.pos){lo=Math.min(lo,G.pos.stop,G.pos.target);hi=Math.max(hi,G.pos.stop,G.pos.target)}
+ const pad=(hi-lo)*.08||1;lo-=pad;hi+=pad;
+ const pw=W-46,ph=H-70,Y=p=>6+(hi-p)/(hi-lo)*ph,X=j=>(j+.5)*pw/n;
+ x.font='11px system-ui';x.lineWidth=1;
+ for(let g=0;g<=4;g++){const p=lo+(hi-lo)*g/4;x.strokeStyle=css('--line');x.beginPath();x.moveTo(0,Y(p));x.lineTo(pw,Y(p));x.stroke();x.fillStyle=css('--mut');x.fillText(p.toFixed(2),pw+4,Y(p)+4)}
+ const hl=(p,c,dash)=>{if(p<lo||p>hi)return;x.strokeStyle=css(c)||c;x.setLineDash(dash);x.beginPath();x.moveTo(0,Y(p));x.lineTo(pw,Y(p));x.stroke();x.setLineDash([])};
+ hl(G.ref,'--mut',[6,4]);
+ if(G.i>=14){const o=G.bars.slice(0,15);hl(Math.max(...o.map(k=>k.h)),'--fg',[1,4]);hl(Math.min(...o.map(k=>k.l)),'--fg',[1,4])}
+ const mv=Math.max(...bs.map(k=>k.v))||1,bw=Math.max(1,pw/n*.65);
+ bs.forEach((k,j)=>{const c=css(k.c>=k.o?'--up':'--dn');x.strokeStyle=x.fillStyle=c;x.beginPath();x.moveTo(X(j),Y(k.h));x.lineTo(X(j),Y(k.l));x.stroke();
+  x.fillRect(X(j)-bw/2,Y(Math.max(k.o,k.c)),bw,Math.max(1,Math.abs(Y(k.o)-Y(k.c))));x.globalAlpha=.45;const vh=k.v/mv*44;x.fillRect(X(j)-bw/2,H-14-vh,bw,vh);x.globalAlpha=1});
+ x.strokeStyle=css('--avg');x.lineWidth=1.8;x.beginPath();vw.forEach((p,j)=>j?x.lineTo(X(j),Y(p)):x.moveTo(X(j),Y(p)));x.stroke();x.lineWidth=1.4;
+ if(G.pos){hl(G.pos.e,'--acc',[]);hl(G.pos.stop,'#e8710a',[4,3]);hl(G.pos.target,'#9b59d0',[4,3])}
+ const mark=(i,p,s,c)=>{if(i<from||p<lo||p>hi)return;x.fillStyle=css(c);x.font='bold 13px system-ui';x.textAlign='center';x.fillText(s,X(i-from),Y(p)+5);x.textAlign='left'};
+ for(const t of G.trades){mark(t.i,t.e,t.d>0?'▲':'▼','--acc');mark(t.xi,t.x,'✕','--fg')}
+ x.font='11px system-ui';x.fillStyle=css('--mut');x.fillText(bs[0].t,0,H-2);x.textAlign='right';x.fillText(bs[bs.length-1].t,X(bs.length-1)+bw,H-2);x.textAlign='left'
+}
+function render(){
+ const k=bar(),d=k.c-G.ref,seen=G.bars.slice(0,G.i+1);
+ $('px').textContent=k.c;$('px').className=cls(d);$('chg').textContent=(d>0?'+':'')+d.toFixed(2)+' ('+(d/G.ref*100).toFixed(2)+'%)';$('chg').className=cls(d);$('clk').textContent=k.t;
+ $('info').textContent='昨收 '+G.ref+' · 開 '+G.bars[0].o+' · 高 '+Math.max(...seen.map(a=>a.h))+' · 低 '+Math.min(...seen.map(a=>a.l))+' · 均價 '+vwaps()[G.i].toFixed(2)+' · 量 '+seen.reduce((s,a)=>s+a.v,0).toLocaleString()+'張';
+ const P=plan();$('plan').textContent=P?'自動張數 '+P.auto+' · 本筆 '+P.q+' 張 · 停損約賠 '+Math.round(P.loss||0).toLocaleString()+' 元 · 扣成本風險報酬比 '+P.rr.toFixed(2):'';
+ const p=G.pos,u=p?pnl(p,k.c):0;
+ kv($('pos'),[['持倉',p?(p.d>0?'多 ':'空 ')+p.q+' 張 @ '+p.e:'空手'],['停損 / 停利',p?p.stop+' / '+p.target:'—'],['未實現(扣成本)',money(u),cls(u)],['本日已實現',money(realized()),cls(realized())],['筆數',G.trades.length+' / '+v('mt')],['虧損額度剩',Math.max(0,v('dl')+Math.min(0,realized())).toLocaleString()]]);
+ $('close').disabled=!p;$('be').disabled=!(p&&(k.c-p.e)*p.d>0&&(p.e-p.stop)*p.d>0);
+ const h=load(),w=h.filter(t=>t.n>0),l=h.filter(t=>t.n<=0),avg=a=>a.length?a.reduce((s,t)=>s+t.n,0)/a.length:0,sum=h.reduce((s,t)=>s+t.n,0),ch=h.filter(t=>t.why==='怕錯過先追');
+ kv($('hist'),[['總筆數',h.length],['勝率',h.length?Math.round(w.length/h.length*100)+'%':'—'],['平均獲利 / 虧損',money(avg(w))+' / '+money(avg(l))],['平均每筆淨損益',h.length?money(sum/h.length):'—',cls(sum)],['累積淨損益',money(sum),cls(sum)],['追價單合計',ch.length+' 筆 '+money(ch.reduce((s,t)=>s+t.n,0))]]);
+ draw()
+}
+$('play').onclick=toggle;
+$('s1').onclick=step;$('s5').onclick=()=>{const n=G.trades.length,had=!!G.pos;for(let i=0;i<5&&!G.done;i++){step();if(had&&G.trades.length>n)break}};
+$('spd').onchange=()=>{if(timer){stop();timer=setInterval(step,v('spd'))}};
+let armed=false;
+$('new').onclick=()=>{if(!G.done&&(G.pos||G.trades.length))return $('msg').textContent='本局有交易,請先按「結束本局並檢討」。';newGame()};
+$('end').onclick=finish;
+$('buy').onclick=()=>enter(1);$('short').onclick=()=>enter(-1);
+$('close').onclick=()=>{if(G.pos){exit(rnd(bar().c-G.pos.d*tick(bar().c)),'手動');render()}};
+$('be').onclick=()=>{G.pos.stop=G.pos.e;render()};
+$('clr').onclick=()=>{if(!armed){armed=true;$('clr').textContent='再按一次確認清除';return}armed=false;$('clr').textContent='清除紀錄';save([]);render()};
+for(const i of ['sd','td','qty','ml','dl','mt','fd'])$(i).oninput=render;
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
+ if(!G.done&&(G.pos||G.trades.length))return $('msg').textContent='請先結束本局再匯入。';
+ const bars=(await f.text()).split(/\r?\n/).map(s=>s.split(',')).map(a=>({t:((a[0]||'').match(/\d{1,2}:\d{2}/)||[''])[0],o:+a[1],h:+a[2],l:+a[3],c:+a[4],v:+a[5]})).filter(k=>k.o>0&&k.h>=k.l&&k.l>0&&k.c>0&&k.v>=0);
+ if(bars.length<30)return $('msg').textContent='讀不到資料。需要至少30列:時間,開,高,低,收,量';
+ start({ref:bars[0].o,bars,name:'匯入資料'});$('msg').textContent='已匯入 '+bars.length+' 根'};
+addEventListener('resize',draw);
+new MutationObserver(draw).observe(document.documentElement,{attributes:true});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',draw);
+let STOCK=null,DAYS=[];
+function newGame(){const s=$('src').value;let day;
+ if(s==='sim')day=generate();else{const D=DAYS[s];day={ref:D.ref,name:STOCK.code+' '+STOCK.name+' '+D.date+' 實際走勢',bars:D.bars.map(a=>({t:a[0],o:a[1],h:a[2],l:a[3],c:a[4],v:a[5]}))}}
+ start(day);G.i=Math.min(14,G.bars.length-1);render()}
+$('src').onchange=()=>{if(!G.done&&(G.pos||G.trades.length))return $('msg').textContent='本局有交易,請先結束本局。';newGame()};
+async function boot(){const q=new URLSearchParams(location.search),code=q.get('code'),ref=+q.get('ref');
+ newGame();
+ if(location.protocol.startsWith('http')&&location.hostname.endsWith('github.io'))$('nav').hidden=false;
+ if(!/^\d{4}$/.test(code||'')||!(ref>0))return;
+ STOCK={code,ref,name:(q.get('name')||'').slice(0,12),amp:+q.get('amp')||6,sf:q.get('sf')||'可'};$('nav').hidden=false;
+ try{const r=await fetch('k/'+code+'.json');if(r.ok)DAYS=await r.json()}catch(e){}
+ DAYS.forEach((D,i)=>$('src').add(new Option(D.date+' 實際1分K',i),0));
+ $('src').value=DAYS.length?'0':'sim';
+ $('who').textContent=STOCK.code+' '+STOCK.name+(DAYS.length?' · 可選實際走勢或模擬走勢':' · 沒有實際1分K,使用依股價與振幅產生的模擬走勢')+(STOCK.sf!=='可'?' · 暫停先賣後買':'');
+ newGame()}
+boot();
+</script>
