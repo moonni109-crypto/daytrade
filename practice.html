@@ -38,7 +38,7 @@ label{display:grid;gap:3px;font-size:13px;color:var(--mut);min-width:0}label inp
  <div class="quote"><span id="px"></span><span id="chg"></span><span id="clk"></span></div>
  <div class="mut" id="info"></div>
  <canvas id="cv" aria-label="一分鐘走勢圖"></canvas>
- <div class="mut">黃線 均價線 · 虛線 昨收 · 點線 開盤15分高低 · 藍進場 / 橘停損 / 紫停利</div>
+ <div class="mut">黃線 均價線 · 虛線 昨收 · 點線 開盤15分高低 · 藍進場 / 橘停損 / 紫停利 · ①② 買點</div>
  <div class="row"><button id="play" class="pri">▶ 播放</button><button id="s1">+1分</button><button id="s5">+5分</button><select id="spd" aria-label="速度"><option value="1500">慢</option><option value="600" selected>中</option><option value="150">快</option></select></div>
  <div class="row"><button id="new">換一天新盤</button><button id="end">結束本局並檢討</button></div>
 </section>
@@ -46,9 +46,16 @@ label{display:grid;gap:3px;font-size:13px;color:var(--mut);min-width:0}label inp
 </div>
 <div class="col">
 <section>
+ <h2>買點判斷(做多)</h2>
+ <div class="f"><label>帶量倍數(前5分均量)<input id="vm" type="number" step="0.1" value="1.5"></label>
+ <label>買點提示<select id="hint"><option value="1">顯示</option><option value="0">隱藏,自己判斷</option></select></label></div>
+ <p id="sig" role="status"></p>
+ <div class="row"><button id="apply" disabled>套用此買點的停損停利</button></div>
+</section>
+<section>
  <h2>下單計畫</h2>
  <div class="f">
-  <label>進場理由<select id="why"><option value="">請選擇</option><option>拉回守住支撐</option><option>突破壓力且有量</option><option>反彈無力</option><option>跌破支撐且有量</option><option>怕錯過先追</option></select></label>
+  <label>進場理由<select id="why"><option value="">請選擇</option><option>第一買點:帶量突破開盤價</option><option>第二買點:拉回守住再創高</option><option>拉回守住支撐</option><option>突破壓力且有量</option><option>反彈無力</option><option>跌破支撐且有量</option><option>怕錯過先追</option></select></label>
   <label>張數(空白=自動)<input id="qty" type="number" inputmode="numeric" min="1"></label>
   <label>停損距離(元)<input id="sd" type="number" inputmode="decimal" step="0.1" value="0.5"></label>
   <label>停利距離(元)<input id="td" type="number" inputmode="decimal" step="0.1" value="1"></label>
@@ -164,8 +171,44 @@ function finish(){
   if(t.how==='停損')tips.push('有照計畫停損');
   if(t.how==='手動'&&t.net>0&&t.net<t.risk*.5)tips.push('獲利很小就先跑');
   add((n+1)+'. '+G.bars[t.i].t+' '+(t.d>0?'多':'空')+' '+t.q+'張 '+t.e+' → '+G.bars[t.xi].t+' '+t.x+'('+t.how+') '+money(t.net)+'。'+(tips.join(';')||'依計畫執行'),cls(t.net))});
+ const found=signals(G.bars,G.i,G.ref,v('vm')||1.5).list.filter(a=>a.n);
+ add('本局買點:'+(found.map(a=>(a.n===1?'①':'②')+G.bars[a.i].t+(a.chase?'(超過5%不追)':'')).join('、')||'沒有出現'));
+ G.trades.forEach((t,n)=>{if(t.d<0)return;const m=found.find(a=>t.i>=a.i&&t.i-a.i<=2);add('第'+(n+1)+'筆多單:'+(m?'進在第'+(m.n===1?'一':'二')+'買點附近':'不在買點上'))});
  $('rev').hidden=false;render()
 }
+// 第一買點:收盤由開盤價下方帶量站上。第二買點:拉回守住開盤價後,收盤再創波段高。
+function signals(bars,end,ref,mult){
+ const out=[],op=bars[0].o;let st=0,peak=0,low=0,pulled=false;
+ for(let i=1;i<=end;i++){
+  const k=bars[i],tol=Math.max(2*tick(op),op*.002),prev=bars.slice(Math.max(1,i-5),i);
+  const avg=prev.reduce((a,b)=>a+b.v,0)/prev.length,chase=k.c>ref*1.05,late=k.t>='13:15';
+  if(st===0){
+   if(i>=3&&!late&&bars[i-1].c<=op&&k.c>op&&avg>0&&k.v>=avg*mult){out.push({n:1,i,chase,stop:rnd(Math.min(k.l,op)-tick(op))});st=1;peak=k.h;pulled=false}
+  }else if(k.c<op-tol){if(st===1)out.push({n:0,i});st=0}
+  else if(st===1){
+   if(pulled&&k.c>peak&&!late){out.push({n:2,i,chase,stop:rnd(low-tick(op))});st=2}
+   else if(k.h>peak){peak=k.h;pulled=false}
+   else if(peak>op&&k.l<=peak-(peak-op)*.4){low=pulled?Math.min(low,k.l):k.l;pulled=true}
+   else if(pulled)low=Math.min(low,k.l);
+  }
+ }
+ return {list:out,state:st,pulled,peak,op}
+}
+const sigNow=()=>signals(G.bars,G.i,G.ref,v('vm')||1.5);
+function showSig(){
+ const el=$('sig'),on=$('hint').value==='1';$('apply').disabled=true;el.className='';
+ if(!on){el.textContent='提示已隱藏。結束本局後會公布買點,對照你的進場。';return}
+ const r=sigNow(),last=r.list[r.list.length-1],fresh=last&&G.i-last.i<=2&&!G.done;
+ if(fresh&&last.n){el.className=last.chase?'w':'up';el.textContent=G.bars[last.i].t+' 出現第'+(last.n===1?'一':'二')+'買點,參考停損 '+last.stop+(last.chase?'。漲幅已超過5%,不追高。':'。');$('apply').disabled=last.chase||!!G.pos||bar().c<=last.stop}
+ else if(fresh)el.textContent='跌回開盤價 '+r.op+' 之下,第一買點失敗。';
+ else if(r.state===0)el.textContent='等第一買點:帶量由下往上突破開盤價 '+r.op+'。';
+ else if(r.state===1)el.textContent=r.pulled?'拉回守住中,等收盤突破前高 '+r.peak+'(第二買點)。':'第一買點後上行中,等拉回。';
+ else el.textContent='兩個買點都出現過了。跌破開盤價後重新觀察。';
+ if(G.bars[0].o>G.ref*1.05){el.textContent+=' 今天開盤漲幅超過5%,不追高。';el.className='w'}
+}
+$('hint').onchange=()=>render();
+$('apply').onclick=()=>{const l=sigNow().list.filter(a=>a.n).pop(),e=bar().c,sd=rnd(Math.max(e-l.stop,2*tick(e))),c=e*(.001425*(v('fd')||1)*2+.0015);
+ $('sd').value=sd;$('td').value=rnd(sd*2+c*3);$('why').selectedIndex=l.n;$('qty').value='';render()};
 function vw0(i){let a=0,b=0;for(const k of G.bars.slice(0,i+1)){a+=(k.h+k.l+k.c)/3*k.v;b+=k.v}return a/b}
 function kv(el,list){el.textContent='';for(const [k,val,c] of list){const a=document.createElement('span'),b=document.createElement('span');a.textContent=k;b.textContent=val;if(c)b.className=c;el.append(a,b)}}
 function draw(){
@@ -187,6 +230,7 @@ function draw(){
  x.strokeStyle=css('--avg');x.lineWidth=1.8;x.beginPath();vw.forEach((p,j)=>j?x.lineTo(X(j),Y(p)):x.moveTo(X(j),Y(p)));x.stroke();x.lineWidth=1.4;
  if(G.pos){hl(G.pos.e,'--acc',[]);hl(G.pos.stop,'#e8710a',[4,3]);hl(G.pos.target,'#9b59d0',[4,3])}
  const mark=(i,p,s,c)=>{if(i<from||p<lo||p>hi)return;x.fillStyle=css(c);x.font='bold 13px system-ui';x.textAlign='center';x.fillText(s,X(i-from),Y(p)+5);x.textAlign='left'};
+ if(G.done||$('hint').value==='1')for(const a of signals(G.bars,G.i,G.ref,v('vm')||1.5).list)if(a.n)mark(a.i,G.bars[a.i].l-pad*.5,a.n===1?'①':'②','--fg');
  for(const t of G.trades){mark(t.i,t.e,t.d>0?'▲':'▼','--acc');mark(t.xi,t.x,'✕','--fg')}
  x.font='11px system-ui';x.fillStyle=css('--mut');x.fillText(bs[0].t,0,H-2);x.textAlign='right';x.fillText(bs[bs.length-1].t,X(bs.length-1)+bw,H-2);x.textAlign='left'
 }
@@ -200,7 +244,7 @@ function render(){
  $('close').disabled=!p;$('be').disabled=!(p&&(k.c-p.e)*p.d>0&&(p.e-p.stop)*p.d>0);
  const h=load(),w=h.filter(t=>t.n>0),l=h.filter(t=>t.n<=0),avg=a=>a.length?a.reduce((s,t)=>s+t.n,0)/a.length:0,sum=h.reduce((s,t)=>s+t.n,0),ch=h.filter(t=>t.why==='怕錯過先追');
  kv($('hist'),[['總筆數',h.length],['勝率',h.length?Math.round(w.length/h.length*100)+'%':'—'],['平均獲利 / 虧損',money(avg(w))+' / '+money(avg(l))],['平均每筆淨損益',h.length?money(sum/h.length):'—',cls(sum)],['累積淨損益',money(sum),cls(sum)],['追價單合計',ch.length+' 筆 '+money(ch.reduce((s,t)=>s+t.n,0))]]);
- draw()
+ showSig();draw()
 }
 $('play').onclick=toggle;
 $('s1').onclick=step;$('s5').onclick=()=>{const n=G.trades.length,had=!!G.pos;for(let i=0;i<5&&!G.done;i++){step();if(had&&G.trades.length>n)break}};
@@ -212,7 +256,7 @@ $('buy').onclick=()=>enter(1);$('short').onclick=()=>enter(-1);
 $('close').onclick=()=>{if(G.pos){exit(rnd(bar().c-G.pos.d*tick(bar().c)),'手動');render()}};
 $('be').onclick=()=>{G.pos.stop=G.pos.e;render()};
 $('clr').onclick=()=>{if(!armed){armed=true;$('clr').textContent='再按一次確認清除';return}armed=false;$('clr').textContent='清除紀錄';save([]);render()};
-for(const i of ['sd','td','qty','ml','dl','mt','fd'])$(i).oninput=render;
+for(const i of ['sd','td','qty','ml','dl','mt','fd','vm'])$(i).oninput=render;
 $('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
  if(!G.done&&(G.pos||G.trades.length))return $('msg').textContent='請先結束本局再匯入。';
  const bars=(await f.text()).split(/\r?\n/).map(s=>s.split(',')).map(a=>({t:((a[0]||'').match(/\d{1,2}:\d{2}/)||[''])[0],o:+a[1],h:+a[2],l:+a[3],c:+a[4],v:+a[5]})).filter(k=>k.o>0&&k.h>=k.l&&k.l>0&&k.c>0&&k.v>=0);
